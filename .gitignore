@@ -1,0 +1,11 @@
+.DS_Store
+*.log
+
+# Local MCP config (may contain secrets)
+.mcp.json
+
+# Local docs (not for distribution)
+localdocs/
+
+bin/
+.serena/
