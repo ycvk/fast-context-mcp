@@ -1,0 +1,78 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and Publish
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify
+        run: |
+          go test ./...
+
+      - name: Build archives
+        run: |
+          set -euo pipefail
+
+          VERSION="${GITHUB_REF_NAME:-dev}"
+          APP="fast-context-mcp"
+          mkdir -p dist
+
+          build_one() {
+            local goos="$1"
+            local goarch="$2"
+            local ext=""
+            if [ "$goos" = "windows" ]; then
+              ext=".exe"
+            fi
+
+            local base="${APP}_${VERSION}_${goos}_${goarch}"
+            local stage="dist/${base}"
+            mkdir -p "${stage}"
+
+            GOOS="${goos}" GOARCH="${goarch}" CGO_ENABLED=0 \
+              go build -trimpath -ldflags="-s -w" \
+              -o "${stage}/${APP}${ext}" ./cmd/${APP}
+
+            cp README.md LICENSE "${stage}/"
+
+            if [ "$goos" = "windows" ]; then
+              (cd dist && zip -rq "${base}.zip" "${base}")
+            else
+              tar -C dist -czf "dist/${base}.tar.gz" "${base}"
+            fi
+
+            rm -rf "${stage}"
+          }
+
+          build_one linux amd64
+          build_one linux arm64
+          build_one darwin amd64
+          build_one darwin arm64
+          build_one windows amd64
+
+          (cd dist && sha256sum * > checksums.txt)
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/*

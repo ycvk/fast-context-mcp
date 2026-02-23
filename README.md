@@ -1,7 +1,6 @@
 # Fast Context MCP (Go)
 
 Fast Context MCP 是一个本地 MCP 服务，用于把自然语言查询转换为结构化代码上下文检索。
-当前仓库已完整迁移到 Go 实现，不再依赖 Node.js 运行时。
 
 ## Features
 
@@ -58,22 +57,22 @@ make build
 
 ## Environment Variables
 
-| Variable | Default | Description |
-|---|---|---|
-| `WINDSURF_API_KEY` | *(auto-discover)* | Windsurf API key；为空时从本地 `state.vscdb` 自动发现 |
-| `WINDSURF_JWT` | *(empty)* | 可选 JWT，设置后跳过 `GetUserJwt` |
-| `FC_PROJECT_ROOT` | *(auto-detect)* | 服务默认检索根目录 |
-| `FC_MAX_TURNS` | `3` | 查询轮数（1-5） |
-| `FC_MAX_COMMANDS` | `8` | 每轮最多工具命令数（1-20） |
-| `FC_TIMEOUT_MS` | `30000` | 上游请求超时（毫秒） |
-| `FC_RESULT_MAX_LINES` | `50` | 每条命令输出最大行数 |
-| `FC_LINE_MAX_CHARS` | `250` | 单行最大字符数 |
-| `FC_RG_PATH` | *(empty)* | 指定 ripgrep 二进制路径 |
-| `WS_MODEL` | `MODEL_SWE_1_6_FAST` | Windsurf 模型名 |
-| `WS_APP_VER` | *(auto-detect, fallback `1.48.2`)* | 协议 metadata 的 app 版本 |
-| `WS_LS_VER` | `1.9544.35` | 协议 metadata 的 language server 版本 |
-| `WS_LOCALE` | `zh-cn` | 协议 metadata 的 locale |
-| `FC_DEBUG` | *(empty)* | `1/true/yes` 时输出调试日志 |
+| Variable              | Default                            | Description                                           |
+| --------------------- | ---------------------------------- | ----------------------------------------------------- |
+| `WINDSURF_API_KEY`    | *(auto-discover)*                  | Windsurf API key；为空时从本地 `state.vscdb` 自动发现 |
+| `WINDSURF_JWT`        | *(empty)*                          | 可选 JWT，设置后跳过 `GetUserJwt`                     |
+| `FC_PROJECT_ROOT`     | *(auto-detect)*                    | 服务默认检索根目录                                    |
+| `FC_MAX_TURNS`        | `3`                                | 查询轮数（1-5）                                       |
+| `FC_MAX_COMMANDS`     | `8`                                | 每轮最多工具命令数（1-20）                            |
+| `FC_TIMEOUT_MS`       | `30000`                            | 上游请求超时（毫秒）                                  |
+| `FC_RESULT_MAX_LINES` | `50`                               | 每条命令输出最大行数                                  |
+| `FC_LINE_MAX_CHARS`   | `250`                              | 单行最大字符数                                        |
+| `FC_RG_PATH`          | *(empty)*                          | 指定 ripgrep 二进制路径                               |
+| `WS_MODEL`            | `MODEL_SWE_1_6_FAST`               | Windsurf 模型名                                       |
+| `WS_APP_VER`          | *(auto-detect, fallback `1.48.2`)* | 协议 metadata 的 app 版本                             |
+| `WS_LS_VER`           | `1.9544.35`                        | 协议 metadata 的 language server 版本                 |
+| `WS_LOCALE`           | `zh-cn`                            | 协议 metadata 的 locale                               |
+| `FC_DEBUG`            | *(empty)*                          | `1/true/yes` 时输出调试日志                           |
 
 ## Tools
 
