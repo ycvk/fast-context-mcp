@@ -36,9 +36,9 @@ func New(cfg Config) *Service {
 	}
 
 	cfg.RootDir = root
-	cfg.MaxTurns = clampInt(cfg.MaxTurns, 1, 5, 3)
-	cfg.MaxCommands = clampInt(cfg.MaxCommands, 1, 20, 8)
-	cfg.TimeoutMS = clampInt(cfg.TimeoutMS, 1000, 300000, 30000)
+	cfg.MaxTurns = search.ClampInt(cfg.MaxTurns, 1, 5, 3)
+	cfg.MaxCommands = search.ClampInt(cfg.MaxCommands, 1, 20, 8)
+	cfg.TimeoutMS = search.ClampInt(cfg.TimeoutMS, 1000, 300000, 30000)
 
 	return &Service{
 		cfg: cfg,
@@ -70,9 +70,9 @@ func (s *Service) FastContextSearch(ctx context.Context, args SearchArgs) (strin
 		return "", fmt.Errorf("project path does not exist: %s", projectPath)
 	}
 
-	treeDepth := clampInt(args.TreeDepth, 1, 6, 3)
-	maxTurns := clampInt(args.MaxTurns, 1, 5, s.cfg.MaxTurns)
-	maxResults := clampInt(args.MaxResults, 1, 30, 10)
+	treeDepth := search.ClampInt(args.TreeDepth, 1, 6, 3)
+	maxTurns := search.ClampInt(args.MaxTurns, 1, 5, s.cfg.MaxTurns)
+	maxResults := search.ClampInt(args.MaxResults, 1, 30, 10)
 	apiKey := resolveAPIKey()
 	opts := search.SearchOptions{
 		Query:       query,
@@ -85,22 +85,9 @@ func (s *Service) FastContextSearch(ctx context.Context, args SearchArgs) (strin
 		TimeoutMS:   s.cfg.TimeoutMS,
 	}
 
-	type result struct {
-		text string
-		err  error
-	}
-	ch := make(chan result, 1)
-	go func() {
-		text, err := search.SearchWithContent(opts)
-		ch <- result{text: text, err: err}
-	}()
-
-	select {
-	case <-ctx.Done():
-		return "", ctx.Err()
-	case out := <-ch:
-		return out.text, out.err
-	}
+	// Context is now propagated through to all HTTP requests,
+	// so MCP client cancellation will properly abort in-flight calls.
+	return search.SearchWithContent(ctx, opts)
 }
 
 func (s *Service) ExtractWindsurfKey() (text string, isError bool) {
@@ -117,17 +104,4 @@ func resolveAPIKey() string {
 		return info.APIKey
 	}
 	return ""
-}
-
-func clampInt(value, minValue, maxValue, fallback int) int {
-	if value == 0 {
-		value = fallback
-	}
-	if value < minValue {
-		return minValue
-	}
-	if value > maxValue {
-		return maxValue
-	}
-	return value
 }
