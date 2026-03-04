@@ -40,7 +40,15 @@ func (e *ProtobufEncoder) WriteMessage(field int, sub *ProtobufEncoder) {
 }
 
 func (e *ProtobufEncoder) Bytes() []byte {
-	return bytes.Join(e.chunks, nil)
+	total := 0
+	for _, c := range e.chunks {
+		total += len(c)
+	}
+	buf := make([]byte, 0, total)
+	for _, c := range e.chunks {
+		buf = append(buf, c...)
+	}
+	return buf
 }
 
 func encodeVarint(value uint64) []byte {
