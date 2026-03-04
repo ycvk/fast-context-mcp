@@ -39,7 +39,7 @@ func ExtractKey(dbPath string) KeyInfo {
 		}
 	}
 
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := sql.Open("sqlite", dbPath+"?_busy_timeout=5000")
 	if err != nil {
 		return KeyInfo{
 			Error:  fmt.Sprintf("Failed to read database: %v", err),
@@ -97,7 +97,7 @@ func ExtractAppVersion(dbPath string) (version string, resolvedPath string, err 
 		return "", resolvedPath, fmt.Errorf("Windsurf database not found: %s", resolvedPath)
 	}
 
-	db, err := sql.Open("sqlite", resolvedPath)
+	db, err := sql.Open("sqlite", resolvedPath+"?_busy_timeout=5000")
 	if err != nil {
 		return "", resolvedPath, fmt.Errorf("failed to read database: %w", err)
 	}
@@ -211,8 +211,8 @@ func FormatExtractKeyOutput(info KeyInfo) string {
 	}
 
 	key := info.APIKey
-	prefixLen := minInt(30, len(key))
-	suffixLen := minInt(10, len(key))
+	prefixLen := min(30, len(key))
+	suffixLen := min(10, len(key))
 	masked := fmt.Sprintf("%s...%s", key[:prefixLen], key[len(key)-suffixLen:])
 
 	return "Windsurf API Key extracted successfully\n\n" +
@@ -228,11 +228,4 @@ func fallbackDBPath(path string) string {
 		return "N/A"
 	}
 	return path
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
