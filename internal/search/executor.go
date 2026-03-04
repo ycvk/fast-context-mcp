@@ -1,6 +1,7 @@
 package search
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -154,7 +155,7 @@ func (e *ToolExecutor) truncate(text string) string {
 	return strings.Join(out, "\n")
 }
 
-func (e *ToolExecutor) rg(pattern, path string, include, exclude []string) string {
+func (e *ToolExecutor) rg(ctx context.Context, pattern, path string, include, exclude []string) string {
 	e.addPattern(pattern)
 	rp := e.realPath(path)
 	st, err := os.Stat(rp)
@@ -174,10 +175,10 @@ func (e *ToolExecutor) rg(pattern, path string, include, exclude []string) strin
 		args = append(args, "--glob", "!"+g)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	subCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, e.rgPath, args...)
+	cmd := exec.CommandContext(subCtx, e.rgPath, args...)
 	cmd.Env = append(os.Environ(), "RIPGREP_CONFIG_PATH=")
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -201,39 +202,50 @@ func (e *ToolExecutor) rg(pattern, path string, include, exclude []string) strin
 	return fmt.Sprintf("Error: %v", err)
 }
 
-func (e *ToolExecutor) readFile(file string, startLine, endLine *int) string {
+func (e *ToolExecutor) readFile(ctx context.Context, file string, startLine, endLine *int) string {
 	rp := e.realPath(file)
 	st, err := os.Stat(rp)
 	if err != nil || st == nil || st.IsDir() {
 		return fmt.Sprintf("Error: file not found: %s", file)
 	}
 
-	data, err := os.ReadFile(rp)
+	f, err := os.Open(rp)
 	if err != nil {
 		return fmt.Sprintf("Error: %v", err)
 	}
-	allLines := strings.Split(string(data), "\n")
+	defer f.Close()
+
 	start := 1
 	if startLine != nil && *startLine > 0 {
 		start = *startLine
 	}
-	end := len(allLines)
+
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	lineNum := 0
+	out := make([]string, 0, 128)
+	for scanner.Scan() {
+		lineNum++
+		if lineNum < start {
+			continue
+		}
+		if endLine != nil && *endLine > 0 && lineNum > *endLine {
+			break
+		}
+		out = append(out, fmt.Sprintf("%d:%s", lineNum, scanner.Text()))
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	end := lineNum
 	if endLine != nil && *endLine > 0 && *endLine < end {
 		end = *endLine
 	}
-	if start > len(allLines) {
-		return ""
-	}
-	selected := allLines[start-1 : end]
 	e.addFileRange(file, start, end)
-	out := make([]string, 0, len(selected))
-	for i, line := range selected {
-		out = append(out, fmt.Sprintf("%d:%s", start+i, line))
-	}
 	return e.truncate(strings.Join(out, "\n"))
 }
 
-func (e *ToolExecutor) tree(path string, levels *int) string {
+func (e *ToolExecutor) tree(ctx context.Context, path string, levels *int) string {
 	rp := e.realPath(path)
 	st, err := os.Stat(rp)
 	if err != nil || st == nil || !st.IsDir() {
@@ -259,7 +271,7 @@ func (e *ToolExecutor) tree(path string, levels *int) string {
 	return e.truncate(e.remap(treeText))
 }
 
-func (e *ToolExecutor) ls(path string, longFormat, allFiles bool) string {
+func (e *ToolExecutor) ls(ctx context.Context, path string, longFormat, allFiles bool) string {
 	rp := e.realPath(path)
 	st, err := os.Stat(rp)
 	if err != nil || st == nil || !st.IsDir() {
@@ -303,9 +315,15 @@ func (e *ToolExecutor) ls(path string, longFormat, allFiles bool) string {
 	return e.truncate(e.remap(strings.Join(lines, "\n")))
 }
 
-func (e *ToolExecutor) glob(pattern, path, typeFilter string) string {
+func (e *ToolExecutor) glob(ctx context.Context, pattern, path, typeFilter string) string {
 	rp := e.realPath(path)
 	matches := make([]string, 0, 100)
+
+	// Pre-compile glob regex once for the entire walk.
+	rx, compileErr := compileGlob(pattern)
+	if compileErr != nil {
+		return fmt.Sprintf("Error: invalid glob pattern: %v", compileErr)
+	}
 
 	walk := func(current string, recursive bool) {
 		_ = filepath.WalkDir(current, func(p string, d os.DirEntry, err error) error {
@@ -333,7 +351,7 @@ func (e *ToolExecutor) glob(pattern, path, typeFilter string) string {
 				}
 			}
 
-			if fnmatch(rel, pattern) || fnmatch(filepath.Base(p), pattern) {
+			if rx.MatchString(rel) || rx.MatchString(filepath.Base(p)) {
 				if typeFilter == "file" && d.IsDir() {
 					return nil
 				}
@@ -367,38 +385,38 @@ func (e *ToolExecutor) glob(pattern, path, typeFilter string) string {
 	return out
 }
 
-func (e *ToolExecutor) execCommand(cmd map[string]any) string {
+func (e *ToolExecutor) execCommand(ctx context.Context, cmd map[string]any) string {
 	t, _ := cmd["type"].(string)
 	switch t {
 	case "rg":
-		return e.rg(
+		return e.rg(ctx,
 			asString(cmd["pattern"]),
 			asString(cmd["path"]),
 			asStringSlice(cmd["include"]),
 			asStringSlice(cmd["exclude"]),
 		)
 	case "readfile":
-		return e.readFile(
+		return e.readFile(ctx,
 			asString(cmd["file"]),
 			asOptionalInt(cmd["start_line"]),
 			asOptionalInt(cmd["end_line"]),
 		)
 	case "tree":
-		return e.tree(asString(cmd["path"]), asOptionalInt(cmd["levels"]))
+		return e.tree(ctx, asString(cmd["path"]), asOptionalInt(cmd["levels"]))
 	case "ls":
-		return e.ls(asString(cmd["path"]), asBool(cmd["long_format"]), asBool(cmd["all"]))
+		return e.ls(ctx, asString(cmd["path"]), asBool(cmd["long_format"]), asBool(cmd["all"]))
 	case "glob":
 		tf := asString(cmd["type_filter"])
 		if tf == "" {
 			tf = "all"
 		}
-		return e.glob(asString(cmd["pattern"]), asString(cmd["path"]), tf)
+		return e.glob(ctx, asString(cmd["pattern"]), asString(cmd["path"]), tf)
 	default:
 		return fmt.Sprintf("Error: unknown command type '%s'", t)
 	}
 }
 
-func (e *ToolExecutor) ExecToolCall(args map[string]any) string {
+func (e *ToolExecutor) ExecToolCall(ctx context.Context, args map[string]any) string {
 	keys := sortedCommandKeys(args)
 	type result struct {
 		key    string
@@ -408,14 +426,12 @@ func (e *ToolExecutor) ExecToolCall(args map[string]any) string {
 	var wg sync.WaitGroup
 	wg.Add(len(keys))
 	for i, key := range keys {
-		i := i
-		key := key
 		go func() {
 			defer wg.Done()
 			obj, _ := args[key].(map[string]any)
 			results[i] = result{
 				key:    key,
-				output: e.execCommand(obj),
+				output: e.execCommand(ctx, obj),
 			}
 		}()
 	}
@@ -476,7 +492,8 @@ func resolveRGPath() string {
 	return cachedRGPath
 }
 
-func fnmatch(str, pattern string) bool {
+// compileGlob compiles a glob pattern into a *regexp.Regexp for reuse.
+func compileGlob(pattern string) (*regexp.Regexp, error) {
 	var b strings.Builder
 	b.WriteString("^")
 	for i := 0; i < len(pattern); i++ {
@@ -510,11 +527,7 @@ func fnmatch(str, pattern string) bool {
 		}
 	}
 	b.WriteString("$")
-	rx, err := regexp.Compile(b.String())
-	if err != nil {
-		return false
-	}
-	return rx.MatchString(str)
+	return regexp.Compile(b.String())
 }
 
 func mergeRanges(ranges [][2]int) [][2]int {
@@ -546,11 +559,6 @@ func mergeRanges(ranges [][2]int) [][2]int {
 	}
 	merged = append(merged, current)
 	return merged
-}
-
-func asString(v any) string {
-	s, _ := v.(string)
-	return s
 }
 
 func asBool(v any) bool {
